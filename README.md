@@ -1,6 +1,6 @@
 # MFCC-Based Speech Emotion Recognition (SER)
 
-A controlled noise-degradation study on the RAVDESS corpus, investigating how additive white Gaussian noise at varying SNR levels degrades per-class emotion classification accuracy using MFCC features and a Random Forest classifier.
+A noise-degradation study on RAVDESS and a real-time microphone demo, both powered by MFCC features and a Random Forest classifier.
 
 ---
 
@@ -9,16 +9,20 @@ A controlled noise-degradation study on the RAVDESS corpus, investigating how ad
 ```
 ser_project/
 ├── data/
-│   └── ravdess/          ← Place RAVDESS audio files here (see below)
+│   └── ravdess/              ← Place RAVDESS audio files here
+├── models/
+│   └── rf_classifier.pkl     ← Auto-generated model cache (real-time mode)
 ├── src/
-│   ├── data_loader.py    ← RAVDESS filename parser & dataset builder
-│   ├── features.py       ← MFCC extraction (librosa)
-│   ├── noise.py          ← White Gaussian noise injection at target SNR
-│   ├── model.py          ← Random Forest training & evaluation
-│   ├── experiment.py     ← Full noise-degradation sweep pipeline
-│   └── plots.py          ← Result visualisation (matplotlib)
-├── results/              ← Saved figures and CSV reports
-├── main.py               ← Entry point
+│   ├── data_loader.py        ← RAVDESS filename parser & dataset builder
+│   ├── features.py           ← MFCC extraction (librosa)
+│   ├── noise.py              ← White Gaussian noise injection at target SNR
+│   ├── model.py              ← Random Forest training & evaluation
+│   ├── experiment.py         ← Full noise-degradation sweep pipeline
+│   ├── realtime.py           ← Live microphone SER engine
+│   └── plots.py              ← Result visualisation (matplotlib)
+├── results/                  ← Saved figures and CSV reports
+├── main.py                   ← Unified entry point (interactive menu)
+├── demo_synthetic.py         ← Self-contained test (no RAVDESS needed)
 ├── requirements.txt
 └── README.md
 ```
@@ -33,56 +37,101 @@ ser_project/
 pip install -r requirements.txt
 ```
 
-### 2. Download RAVDESS
+### 2. Install PortAudio (required for real-time microphone mode)
 
-Download the **Audio_Speech_Actors_01-24.zip** (or individual actor ZIPs) from:
-https://zenodo.org/record/1188976
+| Platform | Command |
+|----------|---------|
+| Ubuntu/Debian | `sudo apt-get install libportaudio2` |
+| macOS | `brew install portaudio` |
+| Windows | Included automatically in the `sounddevice` wheel |
 
-Extract so that the audio files live at:
+### 3. Download RAVDESS
+
+Download **Audio_Speech_Actors_01-24.zip** from https://zenodo.org/record/1188976
+and extract so files sit at:
 ```
 data/ravdess/Actor_01/03-01-01-01-01-01-01.wav
 data/ravdess/Actor_02/...
-...
 ```
 
-### 3. Run
+---
+
+## Usage
+
+### Interactive menu (recommended)
 
 ```bash
 python main.py
 ```
 
-Results (figures + CSV) are written to `results/`.
+You will see:
+
+```
+  ╔═══════════════════════════════════════════════════════╗
+  ║     MFCC-Based Speech Emotion Recognition (SER)       ║
+  ╚═══════════════════════════════════════════════════════╝
+
+  What would you like to do?
+
+    [1]  Noise-degradation study
+    [2]  Real-time microphone demo
+    [q]  Quit
+```
+
+### Command-line shortcuts
+
+```bash
+# Skip the menu — go straight to the study
+python main.py --mode study
+
+# Skip the menu — open the microphone demo
+python main.py --mode realtime
+
+# Custom paths / options
+python main.py --mode study --data data/ravdess --results results --no-plots
+```
+
+### Quick test (no RAVDESS required)
+
+```bash
+python demo_synthetic.py
+```
 
 ---
 
-## RAVDESS Filename Convention
+## Mode 1 — Noise-Degradation Study
 
-`03-01-06-01-02-01-12.wav`
+Evaluates emotion classification accuracy across SNR levels:
+`∞ (clean), 30, 20, 15, 10, 5, 0 dB`
 
-| Position | Code | Meaning                    |
-|----------|------|----------------------------|
-| 1        | 03   | Modality (03 = audio-only) |
-| 2        | 01   | Vocal channel (speech)     |
-| 3        | 06   | **Emotion** (see table)    |
-| 4        | 01   | Emotional intensity        |
-| 5        | 02   | Statement                  |
-| 6        | 01   | Repetition                 |
-| 7        | 12   | Actor                      |
+**Output files (in `results/`):**
 
-**Emotion codes:** 01=neutral, 02=calm, 03=happy, 04=sad, 05=angry, 06=fearful, 07=disgust, 08=surprised
+| File | Description |
+|------|-------------|
+| `snr_accuracy_results.csv` | Tidy table: emotion × SNR × accuracy |
+| `clean_classification_report.txt` | Full sklearn report for clean baseline |
+| `overall_accuracy_vs_snr.png` | Line chart of overall accuracy vs SNR |
+| `per_class_accuracy_vs_snr.png` | Per-emotion accuracy curves |
+| `clean_confusion_matrix.png` | Normalised confusion matrix (clean) |
+| `robustness_heatmap.png` | Heatmap: emotion × SNR |
+| `degradation_delta.png` | Accuracy drop from clean to 0 dB, per class |
+
+---
+
+## Mode 2 — Real-Time Microphone Demo
+
+- The classifier is trained on all RAVDESS data (no train/test split needed for live inference) and **cached** to `models/rf_classifier.pkl`.  Subsequent launches load the cache instantly.
+- Audio is captured in **2-second windows** with a **1-second hop**.
+- Each window is processed identically to the training pipeline (40 mean-pooled MFCCs).
+- Predictions and per-class confidence scores are printed live as an ASCII bar chart.
+
 
 ---
 
 ## Experiment Design
 
-- **Training set:** clean audio only (no noise augmentation)
-- **Test set:** degraded with AWGN at SNR ∈ {∞ (clean), 30, 20, 15, 10, 5, 0} dB
-- **Features:** 40 MFCC coefficients, mean-pooled over time → 40-dim vector
+- **Training:** clean audio only (no noise augmentation)
+- **Testing:** degraded with AWGN at SNR ∈ {∞, 30, 20, 15, 10, 5, 0} dB
+- **Features:** 40 MFCC coefficients, mean-pooled → 40-dim vector
 - **Classifier:** Random Forest (n_estimators=200, stratified 80/20 split)
-- **Metric:** per-class accuracy, overall accuracy, confusion matrix
-
----
-
-## Hypothesis
-
-Emotions with low-energy, narrow-bandwidth spectral patterns (**sadness**, **neutral**) will degrade faster than high-energy broadband emotions (**anger**, **fear**), because their MFCC fingerprint overlaps more readily with the noise floor.
+- **Hypothesis:** low-energy emotions (sadness, neutral) degrade faster than high-energy broadband ones (anger, fear)

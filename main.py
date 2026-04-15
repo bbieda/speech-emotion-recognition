@@ -1,30 +1,43 @@
 """
 main.py
 -------
-Entry point for the MFCC-Based Speech Emotion Recognition noise-degradation study.
+Entry point for the MFCC-Based Speech Emotion Recognition project.
 
-Usage
------
-    python main.py                         # uses default data_dir and results_dir
-    python main.py --data data/ravdess     # custom data directory
-    python main.py --results my_results    # custom output directory
-    python main.py --no-plots              # skip figure generation
+Interactive menu
+----------------
+    [1] Noise-degradation study  - batch evaluation on RAVDESS recordings with AWGN at multiple SNR levels.
+    [2] Real-time microphone SER - live emotion classification from mic input.                         
+    [q] Quit
+
+Command-line shortcuts (skip the menu)
+---------------------------------------
+    python main.py --mode study        # run noise-degradation experiment
+    python main.py --mode realtime     # start microphone demo
+    python main.py --data data/ravdess --results results --no-plots
 """
 
 import argparse
 import sys
 import os
 
-# Ensure the project root is importable when running as a script
 sys.path.insert(0, os.path.dirname(__file__))
 
-from src.experiment import run_experiment
-from src.plots import generate_all_plots
 
+# CLI args
 
 def parse_args():
     parser = argparse.ArgumentParser(
-        description="MFCC-Based SER Noise Degradation Study"
+        description="MFCC-Based SER - Noise Study & Real-Time Demo",
+        formatter_class=argparse.RawTextHelpFormatter,
+    )
+    parser.add_argument(
+        "--mode",
+        choices=["study", "realtime"],
+        default=None,
+        help=(
+            "study    : run the noise-degradation experiment on RAVDESS\n"
+            "realtime : start live microphone emotion recognition"
+        ),
     )
     parser.add_argument(
         "--data",
@@ -39,35 +52,98 @@ def parse_args():
     parser.add_argument(
         "--no-plots",
         action="store_true",
-        help="Skip figure generation",
+        help="[study mode] Skip figure generation",
     )
     return parser.parse_args()
 
 
+# menu
+
+BANNER = r"""
+  ╔═══════════════════════════════════════════════════════╗
+  ║     MFCC-Based Speech Emotion Recognition (SER)       ║
+  ╚═══════════════════════════════════════════════════════╝
+"""
+
+MENU = """
+  What would you like to do?
+
+    [1]  Noise-degradation study
+         Evaluate RAVDESS recordings under AWGN at multiple SNR levels.
+         Produces accuracy curves, heatmaps and a robustness profile.
+
+    [2]  Real-time microphone demo
+         Classify emotions live from your microphone.
+
+    [q]  Quit
+
+  Enter choice: """
+
+
+def interactive_menu() -> str:
+    print(BANNER)
+    while True:
+        choice = input(MENU).strip().lower()
+        if choice in ("1", "2", "q"):
+            return choice
+        print("  Please enter 1, 2, or q.\n")
+
+
+# mode handlers
+
+def run_study(data_dir: str, results_dir: str, no_plots: bool) -> None:
+    from src.experiment import run_experiment
+    from src.plots import generate_all_plots
+
+    print("\n" + "=" * 58)
+    print("  Mode: Noise-Degradation Study")
+    print(f"  Data    : {data_dir}")
+    print(f"  Results : {results_dir}")
+    print("=" * 58 + "\n")
+
+    df, results_per_snr = run_experiment(
+        data_dir=data_dir,
+        results_dir=results_dir,
+    )
+
+    if not no_plots:
+        print("\n[main] Generating figures ...")
+        generate_all_plots(df, results_per_snr, save_dir=results_dir)
+
+    print("\n[main] Study complete.")
+    print(f"       Results saved to: {os.path.abspath(results_dir)}/")
+
+
+def run_realtime_demo(data_dir: str) -> None:
+    from src.realtime import run_realtime
+
+    print("\n" + "=" * 58)
+    print("  Mode: Real-Time Microphone Demo")
+    print(f"  Model trained on: {data_dir}")
+    print("=" * 58)
+    run_realtime(data_dir=data_dir)
+
+
+# entry point
+
 def main():
     args = parse_args()
 
-    print("=" * 60)
-    print("  MFCC-Based Speech Emotion Recognition")
-    print("  Noise Degradation Study — RAVDESS Corpus")
-    print("=" * 60)
-    print(f"  Data directory : {args.data}")
-    print(f"  Results dir    : {args.results}")
-    print("=" * 60 + "\n")
+    # Determine mode - CLI flag takes priority over interactive menu
+    if args.mode == "study":
+        choice = "1"
+    elif args.mode == "realtime":
+        choice = "2"
+    else:
+        choice = interactive_menu()
 
-    # ── Run experiment ────────────────────────────────────────────────────────
-    df, results_per_snr = run_experiment(
-        data_dir=args.data,
-        results_dir=args.results,
-    )
-
-    # ── Generate plots ────────────────────────────────────────────────────────
-    if not args.no_plots:
-        print("\n[main] Generating figures …")
-        generate_all_plots(df, results_per_snr, save_dir=args.results)
-
-    print("\n[main] Experiment complete.")
-    print(f"       Results saved to: {os.path.abspath(args.results)}/")
+    if choice == "q":
+        print("\n  Goodbye!\n")
+        sys.exit(0)
+    elif choice == "1":
+        run_study(args.data, args.results, args.no_plots)
+    elif choice == "2":
+        run_realtime_demo(args.data)
 
 
 if __name__ == "__main__":
